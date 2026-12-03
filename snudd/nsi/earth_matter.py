@@ -31,10 +31,24 @@ def jitify(f):
     return jit(f) if USE_JAX else f
 
 
-# --- Global flag to control Magnus expansion linearization ---
-# If True, use only the first-order Magnus term (linear approximation); 
-# If False, include second-order commutator term for better accuracy.
-MAGNUS_LINEARIZE = True
+# --- Earth evolution methods ---
+# "exact"   : eigendecomposition per slice + ordered product of slice propagators
+# "magnus1" : first-order Magnus expansion (single eigendecomposition, fastest)
+# "magnus2" : Magnus expansion including the second-order commutator term
+EVOLUTION_METHODS = ("exact", "magnus1", "magnus2")
+
+
+def _resolve_method(method) -> str:
+    """
+    Normalise the `method` argument.
+    Booleans are accepted for backward compatibility with the old `fast` flag:
+    False -> "exact", True -> "magnus1".
+    """
+    if isinstance(method, (bool, np.bool_)):
+        return "magnus1" if method else "exact"
+    if method not in EVOLUTION_METHODS:
+        raise ValueError(f"Unknown evolution method {method!r}; choose one of {EVOLUTION_METHODS}")
+    return method
 
 
 
@@ -258,56 +272,38 @@ _core_evolution_kernel = jitify(_core_evolution_kernel)
 
 
 
-def _magnus_evolve(H, dxs, tRad, linearize=False):
+def _magnus_evolve(H, dxs, tRad, order: int = 1):
     """
-    Alternative evolution using the Magnus expansion up to second order
-    Approximate S ≈ exp(-i · (Ω1 + Ω2)) where Ω is Hermitian order-by-order.
-        Ω1 = ∫ H(t) dt ≈ Σ H_k · dx_k 
-        Ω2 = -i/2 ∫∫ [H(t1), H(t2)] dt1 dt2 ≈ -i/2 Σ_{k<l} [H_k, H_l] · dx_k · dx_l.
-    
-     - H:   (N_E, Nst, 3, 3) array of Hamiltonians for each energy and slice
-     - dxs: (Nst,) array of slice widths in units of tRad
-     - tRad: total path length in units of tRad
+    Approximate evolution with the Magnus expansion, S ≈ exp(-i · (Ω1 + Ω2)).
+        Ω1 = ∫ H(t) dt                         ≈ tRad   · Σ_k H_k dx_k
+        Ω2 = -i/2 ∫∫_{t1>t2} [H(t1), H(t2)]    ≈ tRad^2 · (i/2) Σ_{k>l} [H_k, H_l] dx_k dx_l
+    (slice k>l is traversed *earlier*, matching S = M_0 @ M_1 @ ... @ M_{Nst-1}.)
+
+     - H:     (N_E, Nst, 3, 3) Hamiltonians in GeV for each energy and slice
+     - dxs:   (Nst,) slice widths as fractions of tRad
+     - tRad:  path-length unit in GeV^-1
+     - order: 1 (first-order term only) or 2 (include the commutator term)
     Returns:
-     - S: (N_E, 3, 3) array of final evolution matrices S[n] = M[n,0] @ M[n,1] @ ... @ M[n,Nst-1]
+     - S: (N_E, 3, 3) evolution matrices
     """
+    if order not in (1, 2):
+        raise ValueError(f"Magnus order must be 1 or 2, got {order!r}")
 
-    # In practice we use the Magnus expansion only for small Nst (e.g., 50) and moderate H, so truncating at second order is usually sufficient. 
-    # For larger Nst or stronger H, the exact eigendecomposition + scan is more accurate.
-    # We rescale the Magnus terms as Ω/tRad and work in unit length, then multiply by tRad at the end to get the correct phase.
+    # Work with Ω/tRad (units of GeV); multiply by tRad in the phase at the end.
+    A = H * dxs[None, :, None, None]                       # (N_E, Nst, 3, 3)
+    Omega = A.sum(axis=1).astype(np.complex128)             # Ω1 / tRad
 
-    # First order term: Ω1 = Σ H_k · dx_k Hermitian
-    Omega1 = np.sum(H * dxs[None,:,None,None], axis=1, dtype=np.complex128)  # (N_E, 3, 3)
+    if order == 2:
+        # Σ_{k>l} [A_k, A_l] = Σ_k [A_k, C_k] with C_k = Σ_{l<k} A_l (exclusive cumsum).
+        # O(Nst) and fully vectorised instead of a double Python loop.
+        C = np.cumsum(A, axis=1) - A
+        comm = A @ C - C @ A                                # (N_E, Nst, 3, 3), anti-Hermitian
+        # Ω2 / tRad = tRad · (i/2) Σ_k [A_k, C_k]  -- the extra tRad restores the dimension
+        Omega = Omega + 0.5j * tRad * comm.sum(axis=1)
 
-    Omega = Omega1
-
-    # Skip the second order term if linearize=True
-    if not linearize:
-
-        # Second order term: Ω2 = -i/2 Σ_{k<l} [H_k, H_l] · dx_k · dx_l
-        # Since [H_i,H_j] is anti-Hermitian, multiplying by i makes Ω2 Hermitian.
-        # The second order term Ω2/tRad^2
-        Omega2 = np.zeros_like(Omega1, dtype=np.complex128)
-
-        for i in range(len(dxs)):
-            Hi = H[:, i]
-
-            for j in range(i):
-                Hj = H[:, j]
-
-                comm = Hi @ Hj - Hj @ Hi
-                Omega2 += 0.5j * comm * dxs[i] * dxs[j]
-
-        # Eigendecomposition of Magnus expansion for total Ω = Ω1 + Ω2
-        Omega += Omega2 * tRad  
-
-    Em, Um = np.linalg.eigh(Omega)  # (N_E,3),(N_E,3,3)
+    Em, Um = np.linalg.eigh(Omega)                          # (N_E,3), (N_E,3,3)
     phase  = np.exp(-1j * Em * tRad)
-
     return np.einsum('nia,na,nja->nij', Um, phase, Um.conj())
-
-
-
 
 
 class EarthProbEvolve:
@@ -316,7 +312,8 @@ class EarthProbEvolve:
     given oscillation parameters, NSI model, and Earth density profile.
     """
     def __init__(self,  model, osc_params=osc.osc_params_best, 
-                 earthmodel: Optional[EarthModel] = None, Nst: int = 50, Nav: int = 50):
+                 earthmodel: Optional[EarthModel] = None, Nst: int = 50, Nav: int = 50,
+                 method: str = "exact"):
         self.osc_params = osc_params
         self.U = osc.UPMNS(self.osc_params)
         self.U_conj = self.U.conj()
@@ -327,6 +324,7 @@ class EarthProbEvolve:
         self.ARad = CF * ATM_KM
         self.tRad = self.ERad + self.ARad
         self._Vf = None
+        self.method = method   # default evolution method; can be changed at runtime
         
     def _V_matrix(self):    
         # Cache the V matrix since it doesn't depend on energy; only on the NSI parameters.
@@ -369,11 +367,20 @@ class EarthProbEvolve:
     
     
 
-    def S_matrix_batch(self, enus_GeV: np.ndarray, cnadir: float, fast: bool = False) -> np.ndarray:
+    @property
+    def method(self) -> str:
+        return self._method
+
+    @method.setter
+    def method(self, value):
+        self._method = _resolve_method(value)
+
+    def S_matrix_batch(self, enus_GeV: np.ndarray, cnadir: float, method: Optional[str] = None) -> np.ndarray:
         """
         Compute the (N_E, 3, 3) array of S-matrices for N_E energies at fixed cnadir.
-        Replaces the per-energy loop over S_matrix().
+        method: "exact", "magnus1" or "magnus2". None uses self.method.
         """
+        method = self.method if method is None else _resolve_method(method)
         # Neutrino energies must be in GeV for the Hamiltonian construction; ensure correct type and shape
         Enus = np.asarray(enus_GeV, dtype=float)
         N_E  = len(Enus)
@@ -411,9 +418,10 @@ class EarthProbEvolve:
         # ------------------------------------------------------------------ #
         # Compute matter evolution S-matrices for all energies at once 
         # ------------------------------------------------------------------ #
-        if fast:
-            # Fast but less accurate: use Magnus expansion instead of exact eigendecomposition + scan
-            return np.array(_magnus_evolve(H, dxs, self.tRad, linearize=MAGNUS_LINEARIZE))
+        if method == "magnus1":
+            return _magnus_evolve(H, dxs, self.tRad, order=1)
+        elif method == "magnus2":
+            return _magnus_evolve(H, dxs, self.tRad, order=2)
         
         else:
             # Exact but slower: eigendecomposition + scan. JIT-compiled with JAX if available for speed.
@@ -429,13 +437,14 @@ class EarthProbEvolve:
 
         
 
-    def evolve_rhosolar(self, rho_solar, enus_GeV, cnadir, fast=False):
+    def evolve_rhosolar(self, rho_solar, enus_GeV, cnadir, method: Optional[str] = None):
         """
         rho_solar : (N_E, 3, 3) complex
         enus_GeV  : (N_E,) energies
         cnadir      : scalar cos(nadir)
+        method      : "exact", "magnus1", "magnus2" or None (use self.method)
         Returns rho_earth : (N_E, 3, 3)
         """
-        S    = self.S_matrix_batch(np.asarray(enus_GeV), cnadir, fast)   # (N_E, 3, 3)
+        S    = self.S_matrix_batch(np.asarray(enus_GeV), cnadir, method)   # (N_E, 3, 3)
         Sdag = np.swapaxes(S.conj(), -1, -2)
         return np.matmul(np.matmul(S, rho_solar), Sdag)
