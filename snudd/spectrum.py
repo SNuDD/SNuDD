@@ -216,7 +216,9 @@ class SpectrumTrace():
         """
         Return dictionary of interpolated probabilities for all nu sources.
         Interpolation done between neutrinos energies of E_nu_min and E_nu_max (MeV).
-        Give a list of cos(nadir) [cnadirs] and corresponding weights [cnadir_weights] to run earth matter evolution. 
+        Give a list of cos(nadir) [cnadirs] and corresponding weights [cnadir_weights] to run earth matter evolution.
+        The optional argument method can be "exact" (default) for fully numerical evolution,
+        or "magnus1" or "magnus2" for first and second order Magnus expansion.
         If cnadirs = [-1], no earth matter evolution is done and the density matrix is identity.
         """
         if len(cnadirs) != len(cnadir_weights):
