@@ -5,6 +5,7 @@
 
 [![arXiv](http://img.shields.io/badge/arXiv-2607.22817-B31B1B.svg)](https://arxiv.org/abs/2607.22817)
 [![arXiv](http://img.shields.io/badge/arXiv-2302.12846-B31B1B.svg)](https://arxiv.org/abs/2302.12846)
+[![DOI](https://zenodo.org/badge/github/657688733.svg)](https://doi.org/10.5281/zenodo.25234252)
 
 We present **SNuDD** (**S**olar **N**e**u**trinos for **D**irect **D**etection): a Python-based, open-source codebase for accurately computing solar neutrino scattering rates due to neutrino-electron and -nucleus scattering. **SNuDD** can be used to compute the SM scattering rates and the modified rates in the presence of BSM physics, such as in the form of non-standard interactions (NSI). **SNuDD** has been developed to consistently incorporate BSM neutrino physics effects both in neutrino propagation (solar and terrestrial) and in neutrino scattering within the detector. Additionally, **SNuDD** provides functionality to incorporate detector effects like energy thresholds, selection efficiencies, and resolution effects for generating realistic signal spectra.
 
