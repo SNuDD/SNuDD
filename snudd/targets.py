@@ -1,5 +1,6 @@
 """General nucleus and electron implementations."""
 from abc import ABC, abstractmethod
+import warnings
 
 import numpy as np
 
@@ -47,16 +48,25 @@ class Target(ABC):
 
         self._spec.prepare_probabilities()
 
-    def prepare_density(self, cnadirs=[-1], cnadir_weights=[1], fast=False):
+    def prepare_density(self, cnadirs=[-1], cnadir_weights=[1], method="exact", fast=None):
         """
         Prepare neutrino density matrix for use in spectrum.
         Give a list of cos(nadir) [cnadirs] and corresponding weights [cnadir_weights] to run earth matter evolution. 
-        If cnadirs = [-1], no earth matter evolution is done and the density matrix is identity.
-        Fast mode uses Magnus expansion for earth matter evolution instead of full numerical eigendecomposition.
+        If cnadirs = [-1], no earth matter evolution is done and the matter density matrix is identity.
+        method selects the earth matter evolution: "exact" (default, slice-by-slice eigendecomposition),
+        "magnus1" (first-order Magnus expansion, fastest) or "magnus2" (adds the second-order commutator term).
         """
+        # For backwards compatibility, but deprecated. Remove in future versions.
+        # ------------------------------------------------------------------------
+        if fast is not None:  
+            warnings.warn("'fast' is deprecated; use method='exact', 'magnus1' or 'magnus2'.",
+                        DeprecationWarning, stacklevel=2)
+            method = "magnus1" if fast else "exact"
+        # ------------------------------------------------------------------------
+
         if len(cnadirs) != len(cnadir_weights):
             raise ValueError("Cnadirs and cnadir_weights must have the same shape.")
-        self._spec.prepare_density(cnadirs, cnadir_weights, fast)
+        self._spec.prepare_density(cnadirs, cnadir_weights, method)
 
 
 class Nucleus(Target):

@@ -1,6 +1,5 @@
 """Provides the DD recoil differential rate spectrum."""
 from __future__ import annotations
-from tkinter import E
 
 import typing
 
@@ -213,11 +212,13 @@ class SpectrumTrace():
         return rates.real # Return real part of rates, as they should be real but can have small imaginary part from numerical issues in the integration.
 
 
-    def prepare_density(self, cnadirs=[-1], cnadir_weights=[1], fast=False):
+    def prepare_density(self, cnadirs=[-1], cnadir_weights=[1], method="exact"):
         """
         Return dictionary of interpolated probabilities for all nu sources.
         Interpolation done between neutrinos energies of E_nu_min and E_nu_max (MeV).
-        Give a list of cos(nadir) [cnadirs] and corresponding weights [cnadir_weights] to run earth matter evolution. 
+        Give a list of cos(nadir) [cnadirs] and corresponding weights [cnadir_weights] to run earth matter evolution.
+        The optional argument method can be "exact" (default) for fully numerical evolution,
+        or "magnus1" or "magnus2" for first and second order Magnus expansion.
         If cnadirs = [-1], no earth matter evolution is done and the density matrix is identity.
         """
         if len(cnadirs) != len(cnadir_weights):
@@ -225,7 +226,7 @@ class SpectrumTrace():
 
         self.cnadirs             = cnadirs
         self.cnadir_weights      = cnadir_weights
-        self.nu_density_elements = self.density_calc.interpolate_earth_density_elements(cnadirs, fast)
+        self.nu_density_elements = self.density_calc.interpolate_earth_density_elements(cnadirs, method)
         
 
     def spectrum(self, E_Rs, total=True, nu: str = None):

@@ -146,7 +146,7 @@ enable the user to define scattering target objects for calculating nuclear and 
 
 #### CEvNS spectrum:
 The following code block illustrates how to generate a spectrum for coherent elastic neutrino-nucleus scattering (CEvNS).
-To do so, we first have to specify the nuclear scattering target via a `Nucleus` object. We then have to update it with our current `GeneralNSI` model, which holds the expressions for the relevant CEvNS cross section. Next, we pre-compute the neutrino density matrix via the call `prepare_density` including the Earth-matter evolution. Note that simply calling `prepare_density()` without arguments computes only the day-time density without any Earth-matter effects.
+To do so, we first have to specify the nuclear scattering target via a `Nucleus` object. We then have to update it with our current `GeneralNSI` model, which holds the expressions for the relevant CEvNS cross section. Next, we pre-compute the neutrino density matrix via the call `prepare_density` including the Earth-matter evolution. For a fast approximate solution of the earth matter evolution, the optional keyword argument `` method=`magnus1' `` or `` `magnus2' `` can be passed for the first or second order Magnus expansion (the default options is `` `exact' `` for fully numerical evaluation). Note that simply calling `prepare_density()` without arguments computes only the day-time density without any Earth-matter effects.
 Finally, we compute the CEvNS spectrum over a predefined range of recoil energies (specified in GeV).
 
 

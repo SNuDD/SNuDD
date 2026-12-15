@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use SNuDD, please cite it using the metadata below."
+type: software
+title: "SNuDD (Solar Neutrinos for Direct Detection)"
+version: 1.1.0
+date-released: 2026-12-15
+license: GPL-3.0-only
+repository-code: "https://github.com/SNuDD/SNuDD"
+authors:
+  - family-names: Amaral
+    given-names: Dorian
+  - family-names: Cerdeño
+    given-names: David
+  - family-names: Cheek
+    given-names: Andrew
+  - family-names: Costa
+    given-names: Valeria
+  - family-names: Foldenauer
+    given-names: Patrick
+keywords:
+  - neutrino physics
+  - non-standard interactions
+  - direct detection
